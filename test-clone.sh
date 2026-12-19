@@ -58,6 +58,11 @@ echo "OK: pane title is the editor ($TITLES)"
 #     the editor, so the toggle happens in a throwaway shell window instead.
 GRID_WINDOW="$SESSION":gridtest
 tmux new-window -t "$SESSION" -n gridtest -c "$PROJ"
+# Wait for the new window's pane to be ready before typing into it.
+for _ in $(seq 1 40); do
+    tmux list-panes -t "$GRID_WINDOW" -F '#{pane_dead}' 2>/dev/null | grep -qx '0' && break
+    sleep 0.05
+done
 tmux send-keys -t "$GRID_WINDOW" "split4" Enter
 sleep 1
 GRID_COUNT="$(tmux list-panes -t "$GRID_WINDOW" 2>/dev/null | wc -l || true)"
