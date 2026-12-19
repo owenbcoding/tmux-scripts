@@ -53,19 +53,24 @@ TITLES="$(tmux list-panes -t "$SESSION" -F '#{pane_title}' 2>/dev/null | sort | 
 [ "$TITLES" = "editor " ] || fail "unexpected pane titles: $TITLES"
 echo "OK: pane title is the editor ($TITLES)"
 
-# 2b) split4 inside the deck adds the 2x2 grid (editor + dev server, logs, git).
-tmux send-keys -t "$SESSION" "split4" Enter
+# 2b) split4 in a window of the deck adds the 2x2 grid (editor + dev server,
+#     logs, git), and toggles back down to one pane. The deck's own pane runs
+#     the editor, so the toggle happens in a throwaway shell window instead.
+GRID_WINDOW="$SESSION":gridtest
+tmux new-window -t "$SESSION" -n gridtest -c "$PROJ"
+tmux send-keys -t "$GRID_WINDOW" "split4" Enter
 sleep 1
-GRID_COUNT="$(tmux list-panes -t "$SESSION" 2>/dev/null | wc -l || true)"
-[ "$GRID_COUNT" -eq 4 ] || fail "split4 inside the deck made $GRID_COUNT panes, expected 4"
-GRID_TITLES="$(tmux list-panes -t "$SESSION" -F '#{pane_title}' 2>/dev/null | sort | tr '\n' ' ' || true)"
+GRID_COUNT="$(tmux list-panes -t "$GRID_WINDOW" 2>/dev/null | wc -l || true)"
+[ "$GRID_COUNT" -eq 4 ] || fail "split4 in the deck's window made $GRID_COUNT panes, expected 4"
+GRID_TITLES="$(tmux list-panes -t "$GRID_WINDOW" -F '#{pane_title}' 2>/dev/null | sort | tr '\n' ' ' || true)"
 [ "$GRID_TITLES" = "dev server editor git logs " ] || fail "unexpected grid pane titles: $GRID_TITLES"
-echo "OK: split4 inside the deck -> 4 panes ($GRID_TITLES)"
-tmux send-keys -t "$SESSION" "split4" Enter
+echo "OK: split4 in the deck's window -> 4 panes ($GRID_TITLES)"
+tmux send-keys -t "$GRID_WINDOW" "split4" Enter
 sleep 1
-GRID_BACK="$(tmux list-panes -t "$SESSION" 2>/dev/null | wc -l || true)"
-[ "$GRID_BACK" -eq 1 ] || fail "split4 in the deck left $GRID_BACK panes, expected 1"
-echo "OK: split4 inside the deck toggles 4 -> 1 panes"
+GRID_BACK="$(tmux list-panes -t "$GRID_WINDOW" 2>/dev/null | wc -l || true)"
+[ "$GRID_BACK" -eq 1 ] || fail "split4 in the deck's window left $GRID_BACK panes, expected 1"
+echo "OK: split4 in the deck's window toggles 4 -> 1 panes"
+tmux kill-window -t "$GRID_WINDOW" 2>/dev/null || true
 
 # 3) --kill through the same PATH lookup, naming the project directory.
 ( cd "$WORK" && PATH="$CLONE:$PATH" DEVDECK_SESSION="$SESSION" devdeck --kill "$PROJ" >/dev/null ) \
