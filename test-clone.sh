@@ -56,8 +56,10 @@ echo "OK: pane title is the editor ($TITLES)"
 # 2b) split4 in a window of the deck adds the 2x2 grid (editor + dev server,
 #     logs, git), and toggles back down to one pane. The deck's own pane runs
 #     the editor, so the toggle happens in a throwaway shell window instead.
-GRID_WINDOW="$SESSION":gridtest
-tmux new-window -t "$SESSION" -n gridtest -c "$PROJ"
+NEW_WIN="$(tmux new-window -t "$SESSION" -n gridtest -c "$PROJ" -P -F '#{window_index}')"
+GRID_WINDOW="$SESSION:$NEW_WIN"
+echo "DEBUG new window: $GRID_WINDOW"
+tmux list-windows -t "$SESSION" -F '#{window_index}:#{window_name}'
 # Wait for the new window's pane to be ready before typing into it.
 for _ in $(seq 1 40); do
     tmux list-panes -t "$GRID_WINDOW" -F '#{pane_dead}' 2>/dev/null | grep -qx '0' && break
@@ -66,6 +68,12 @@ done
 tmux send-keys -t "$GRID_WINDOW" "split4" Enter
 sleep 1
 GRID_COUNT="$(tmux list-panes -t "$GRID_WINDOW" 2>/dev/null | wc -l || true)"
+if [ "$GRID_COUNT" -ne 4 ]; then
+    echo "DEBUG windows: $(tmux list-windows -t "$SESSION" -F '#{window_index}:#{window_name} panes=#{panes}' 2>&1)"
+    echo "DEBUG allpanes: $(tmux list-panes -a -F '#{session_name}:#{window_index}.#{pane_index} #{window_name} #{pane_current_command}' 2>&1)"
+    echo "DEBUG grid window cmd: $(tmux display-message -p -t "$GRID_WINDOW" '#{pane_id} #{pane_current_command} #{pane_start_command}' 2>&1)"
+    echo "DEBUG all windows: $(tmux list-windows -a -F '#{session_name}:#{window_index} #{window_name} panes=#{panes}' 2>&1)"
+fi
 [ "$GRID_COUNT" -eq 4 ] || fail "split4 in the deck's window made $GRID_COUNT panes, expected 4"
 GRID_TITLES="$(tmux list-panes -t "$GRID_WINDOW" -F '#{pane_title}' 2>/dev/null | sort | tr '\n' ' ' || true)"
 [ "$GRID_TITLES" = "dev server editor git logs " ] || fail "unexpected grid pane titles: $GRID_TITLES"
