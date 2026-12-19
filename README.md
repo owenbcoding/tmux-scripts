@@ -5,7 +5,7 @@ Small bash scripts for tmux:
 | Script | What it does |
 | ------ | ------------ |
 | [`split4.sh`](split4.sh) | Toggles the current window between one pane and a 2×2 grid of four panes. |
-| [`devdeck.sh`](devdeck.sh) | Builds a whole four-zone developer workspace — editor, dev server, logs, git — as its own session. |
+| [`devdeck.sh`](devdeck.sh) | Opens your editor as its own tmux session (one pane). Run `split4` inside it when you want the 2×2 dev workspace. |
 | [`worktree.sh`](worktree.sh) | Creates and manages sibling git worktrees from anywhere in a repository or one of its worktrees. |
 | [`agents.sh`](agents.sh) | Builds a nine-pane (3×3) tmux session with one worktree and one agent CLI per pane. |
 
@@ -338,9 +338,7 @@ GitHub token is involved.
 
 ## devdeck.sh
 
-Builds and attaches to its own session, `deck-<project>` (one per project
-directory, so two projects get two decks), laid out for a full edit /
-run / watch loop:
+Opens your editor in its own session, `deck-<project>` (one per project directory, so two projects get two decks), in a single pane. The four-zone view (editor, dev server, logs, git) is still available — run `split4` inside the session to toggle between that one pane and the 2×2 grid:
 
 ```
 ┌───────────────────────┬──────────────┐
@@ -352,10 +350,7 @@ run / watch loop:
 └───────────────────────┴──────────────┘
 ```
 
-By default the editor takes the left 65% of the window and the right 35% is
-three equal rows, and both the ratio and what each pane runs are configurable.
-Every pane gets a title, and the border above it shows
-`index ● title`, so you can see at a glance which pane is which.
+By default the session has one pane running your editor. `split4` turns it into the full grid — editor on the left 65%, and the right 35% split into dev server, logs and git — and runs the same commands the previous layout used, so `EDITOR_WIDTH`, `SERVER_CMD`, `LOGS_CMD` and `GIT_CMD` in the config still work. With one pane there is no `EDITOR_WIDTH` to set, so an invalid value is ignored rather than erroring. Every pane gets a title, and the border above it shows `index ● title`, so you can see at a glance which pane is which.
 
 ### Usage
 
@@ -399,20 +394,22 @@ LOGS_CMD="tail -f dev.log"  # default: a one-line hint in the pane
 GIT_CMD="git status -sb"    # default: branch name + short status
 ```
 
-Each `*_CMD` is sent to its pane and run there, so it can be any shell command;
+The grid commands are only used when `split4` builds the four panes, so on a one-pane `devdeck` only `EDITOR_CMD` matters (it's still validated as a number, so a typo shows up rather than silently changing the grid). Each `*_CMD` is sent to its pane and run there, so it can be any shell command;
 leave `EDITOR_CMD` empty to keep the automatic nvim → vim → bash choice. The
 config is read after the script moves into the project directory, so relative
 paths like `dev.log` point at the project. With no config file at all, the
-layout and commands match the diagram.
+layout and commands match the diagram. `EDITOR_WIDTH`, `SERVER_CMD`,
+`LOGS_CMD` and `GIT_CMD` only apply when `split4` builds the four panes — on a
+one-pane `devdeck` they're ignored.
 
 ### How it works
 
 | Step | Command | Result |
 | ---- | ------- | ------ |
-| 1 | `new-session -d … -x COLS -y LINES` | detached session at your terminal's size, main pane is the editor |
-| 2 | `split-window -h` | right column |
-| 3 | `split-window -v` | dev server on top, logs and git below |
-| 4 | `split-window -v` | the third pane in the right column |
+| 1 | `new-session -d … -x COLS -y LINES` | detached session at your terminal's size, one pane is the editor |
+| 2 | `split-window -h` (`split4`) | right column |
+| 3 | `split-window -v` (`split4`) | dev server on top, logs and git below |
+| 4 | `split-window -v` (`split4`) | the third pane in the right column |
 | 5 | `set-option -w main-pane-width` + `select-layout main-vertical` | editor at `EDITOR_WIDTH`% on the left (65 by default), right column split evenly |
 | 6 | `select-pane -T` + `set-option -w` | pane titles and border styling |
 | 7 | `attach` / `switch-client` | hands you the session |
@@ -432,6 +429,8 @@ Three details matter for the layout to land where the diagram says:
 
 ### Notes
 
+- `devdeck` on its own is a one-pane editor session; `split4` inside it adds
+  the dev server, logs and git panes. See [`split4.sh`](split4.sh).
 - By default the right-hand panes print a one-line hint; set `SERVER_CMD`,
   `LOGS_CMD` and `GIT_CMD` in the config to run your own commands instead.
 - Styling (mouse mode, top status bar, borders, yellow accents) is applied to
@@ -449,10 +448,11 @@ re-tile a layout you have since rearranged.
 | Symptom | Fix |
 | ------- | --- |
 | `devdeck: no such directory` | Pass a path that exists; it's resolved before tmux starts. |
-| `devdeck: editor width must be…` | `EDITOR_WIDTH` in the config isn't a whole number from 1 to 99. |
-| `devdeck: no session 'devdeck' to close` | Nothing was running; `--kill` is a no-op with status 1. |
+| `devdeck: editor width must be…` | `EDITOR_WIDTH` in the config isn't a whole number from 1 to 99 — but it's now only read when `split4` builds the grid, so a stale value won't block a one-pane `devdeck`. |
+| `devdeck: no session 'deck-<project>' to close` | That project has no open deck; `--kill` exits 1. |
 | `command not found: tmux` | Install tmux, or check it's on the `PATH` of the shell running the script. |
 | Borders show `0 ● hostname` | tmux older than 3.0, where `select-pane -T` doesn't set titles; upgrade, or drop the `pane-border-status` lines. |
 | `●` or the emoji render as boxes | Use a UTF-8 terminal and a font that has those glyphs. |
-| Right column feels cramped | It's fixed at 35%; widen the terminal, or drag the border with the mouse (mouse mode is on). |
+| Right column feels cramped | The grid's right column is fixed at 35%; widen the terminal, or drag the border with the mouse (mouse mode is on). |
+| `split4: expected 1 or 4 panes…` | `split4` toggles between one and four panes only; run it in a window that has one pane to start the grid, or close panes down to one to leave. |
 | `Permission denied` | `chmod +x devdeck.sh`. |

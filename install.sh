@@ -109,7 +109,8 @@ echo "verify split4: OK (toggles 1 -> 4 -> 1 panes)"
 
 # 3) devdeck: run it against a temp dir. It ends in `attach`, which fails
 # without a terminal — that's fine; the detached session should be left
-# behind with 4 panes. Run with a short timeout so the failed attach can't hang us.
+# behind with one pane (the editor). Run with a short timeout so the failed
+# attach can't hang us.
 # A fixed session name keeps the test independent of the temp dir's basename.
 VERIFY_SESSION="verify-devdeck"
 tmux kill-session -t "$VERIFY_SESSION" 2>/dev/null || true
@@ -123,8 +124,26 @@ rmdir "$TMPDIR_VERIFY" 2>/dev/null || true
 tmux has-session -t "$VERIFY_SESSION" 2>/dev/null || fail "devdeck did not create session '$VERIFY_SESSION'"
 DEVDECK_COUNT="$(tmux list-panes -t "$VERIFY_SESSION" 2>/dev/null | wc -l)"
 tmux kill-session -t "$VERIFY_SESSION" 2>/dev/null || true
-[ "$DEVDECK_COUNT" -eq 4 ] || fail "devdeck made $DEVDECK_COUNT panes, expected 4"
-echo "verify devdeck: OK (4 panes, session '$VERIFY_SESSION')"
+[ "$DEVDECK_COUNT" -eq 1 ] || fail "devdeck made $DEVDECK_COUNT panes, expected 1"
+echo "verify devdeck: OK (1 pane, session '$VERIFY_SESSION')"
+
+# 3b) split4 inside that deck: the grid is split4's job, and toggling it back
+#     proves the remembered pane returns you to the editor.
+DEVDECK_GRID="verify-devdeck-grid"
+tmux kill-session -t "$DEVDECK_GRID" 2>/dev/null || true
+TMPDIR_GRID="$(mktemp -d)"
+DEVDECK_SESSION="$DEVDECK_GRID" timeout 10 "$PREFIX/devdeck" "$TMPDIR_GRID" >/dev/null 2>&1 || true
+tmux send-keys -t "$DEVDECK_GRID" "$PREFIX/split4" Enter
+sleep 1
+GRID_COUNT="$(tmux list-panes -t "$DEVDECK_GRID" 2>/dev/null | wc -l)"
+tmux send-keys -t "$DEVDECK_GRID" "$PREFIX/split4" Enter
+sleep 1
+GRID_BACK="$(tmux list-panes -t "$DEVDECK_GRID" 2>/dev/null | wc -l)"
+tmux kill-session -t "$DEVDECK_GRID" 2>/dev/null || true
+rmdir "$TMPDIR_GRID" 2>/dev/null || true
+[ "$GRID_COUNT" -eq 4 ] || fail "split4 inside the deck made $GRID_COUNT panes, expected 4"
+[ "$GRID_BACK" -eq 1 ] || fail "split4 in the deck left $GRID_BACK panes, expected 1"
+echo "verify devdeck + split4: OK (one pane -> 4 grid -> back to 1)"
 
 # 4) devdeck projects get their own sessions: two dirs -> two sessions.
 PROJ_A="$(mktemp -d)"; PROJ_B="$(mktemp -d)"

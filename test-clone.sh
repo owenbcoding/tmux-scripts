@@ -40,17 +40,32 @@ for wrapper in devdeck split4 worktree agents; do
 done
 echo "OK: clone carries executable devdeck + split4 + worktree + agents"
 
-# 2) Bare `devdeck`, found through PATH from an unrelated directory.
+# 2) Bare `devdeck`, found through PATH from an unrelated directory: it opens
+#    a one-pane editor session by default (the 4-pane grid is split4's).
 mkdir -p "$PROJ"
 ( cd "$WORK" && PATH="$CLONE:$PATH" DEVDECK_SESSION="$SESSION" \
     timeout 10 devdeck "$PROJ" >/dev/null 2>&1 || true )
 COUNT="$(tmux list-panes -t "$SESSION" 2>/dev/null | wc -l || true)"
-[ "$COUNT" -eq 4 ] || fail "devdeck from the clone made $COUNT panes, expected 4"
-echo "OK: devdeck from the clone -> 4 panes"
+[ "$COUNT" -eq 1 ] || fail "devdeck from the clone made $COUNT panes, expected 1"
+echo "OK: devdeck from the clone -> 1 pane (default)"
 
 TITLES="$(tmux list-panes -t "$SESSION" -F '#{pane_title}' 2>/dev/null | sort | tr '\n' ' ' || true)"
-[ "$TITLES" = "dev server editor git logs " ] || fail "unexpected pane titles: $TITLES"
-echo "OK: pane titles ($TITLES)"
+[ "$TITLES" = "editor " ] || fail "unexpected pane titles: $TITLES"
+echo "OK: pane title is the editor ($TITLES)"
+
+# 2b) split4 inside the deck adds the 2x2 grid (editor + dev server, logs, git).
+tmux send-keys -t "$SESSION" "split4" Enter
+sleep 1
+GRID_COUNT="$(tmux list-panes -t "$SESSION" 2>/dev/null | wc -l || true)"
+[ "$GRID_COUNT" -eq 4 ] || fail "split4 inside the deck made $GRID_COUNT panes, expected 4"
+GRID_TITLES="$(tmux list-panes -t "$SESSION" -F '#{pane_title}' 2>/dev/null | sort | tr '\n' ' ' || true)"
+[ "$GRID_TITLES" = "dev server editor git logs " ] || fail "unexpected grid pane titles: $GRID_TITLES"
+echo "OK: split4 inside the deck -> 4 panes ($GRID_TITLES)"
+tmux send-keys -t "$SESSION" "split4" Enter
+sleep 1
+GRID_BACK="$(tmux list-panes -t "$SESSION" 2>/dev/null | wc -l || true)"
+[ "$GRID_BACK" -eq 1 ] || fail "split4 in the deck left $GRID_BACK panes, expected 1"
+echo "OK: split4 inside the deck toggles 4 -> 1 panes"
 
 # 3) --kill through the same PATH lookup, naming the project directory.
 ( cd "$WORK" && PATH="$CLONE:$PATH" DEVDECK_SESSION="$SESSION" devdeck --kill "$PROJ" >/dev/null ) \
