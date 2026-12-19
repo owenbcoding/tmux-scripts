@@ -1,19 +1,21 @@
 # tmux-scripts
 
-Two small bash scripts for tmux:
+Small bash scripts for tmux:
 
 | Script | What it does |
 | ------ | ------------ |
-| [`split4.sh`](split4.sh) | Turns the current window into a 2×2 grid of four panes. |
+| [`split4.sh`](split4.sh) | Toggles the current window between one pane and a 2×2 grid of four panes. |
 | [`devdeck.sh`](devdeck.sh) | Builds a whole four-zone developer workspace — editor, dev server, logs, git — as its own session. |
+| [`worktree.sh`](worktree.sh) | Creates and manages sibling git worktrees from anywhere in a repository or one of its worktrees. |
+| [`agents.sh`](agents.sh) | Builds a six-pane tmux session with one worktree and one agent CLI per pane. |
 
-Each is a single file with no dependencies beyond bash and tmux. Only devdeck
-reads a config file.
+Each is a single file with no dependencies beyond bash and tmux (`worktree` and
+`agents` also use git). Only devdeck and agents read a config file.
 
 ### Install
 
 ```bash
-./install.sh                 # install devdeck + split4 to ~/.local/bin and the vim theme, then verify each builds 4 panes
+./install.sh                 # install all four commands + vim theme, then verify them
 ./install.sh --no-verify     # install only
 ./install.sh --no-vim-theme  # install the commands but leave ~/.vimrc alone
 ./install.sh --uninstall     # remove them again
@@ -24,18 +26,19 @@ The same run also installs the `hacker` colorscheme from
 default on a fresh clone. The theme installer backs up `~/.vimrc` and only
 appends its block when `colorscheme hacker` is missing, so it is safe to re-run.
 
-After `git pull` on another machine, re-run `./install.sh` and both commands
+After `git pull` on another machine, re-run `./install.sh` and all four commands
 work the same there.
 
 ### Run from the clone (no install)
 
-The repo also ships `devdeck` and `split4` wrappers that exec the sibling
-scripts, so a clone can be used in place. Put the clone on your `PATH` once and
-nothing else is needed:
+The repo also ships `devdeck`, `split4`, `worktree` and `agents` wrappers that
+exec the sibling scripts, so a clone can be used in place. Put the clone on your
+`PATH` once and nothing else is needed:
 
 ```bash
 export PATH="/path/to/tmux-scripts:$PATH"   # add to ~/.bashrc or ~/.zshrc to keep it
 cd ~/code/app && devdeck
+cd ~/code/app && agents
 ```
 
 Same commands, no files copied into `~/.local/bin`: a `git pull` is enough to
@@ -46,8 +49,10 @@ directly from inside the clone if you'd rather not touch `PATH` at all.)
 
 ## split4.sh
 
-A tiny bash script that turns one tmux pane into a 2×2 grid of four panes, with
-the cursor left in the top-left one.
+A tiny bash script that toggles one tmux pane into a 2×2 grid of four panes and
+back again, with the cursor left in the top-left one after it splits. Run it once
+in a single-pane window and you get four panes; run it again and you're back to
+the one pane you started in.
 
 ```
 ┌───────────┬───────────┐
@@ -71,10 +76,11 @@ The whole script is one file: [`split4.sh`](split4.sh).
 
 ### Usage
 
-Run it from a shell **inside** a tmux session:
+Run it from a shell **inside** a tmux session — the same command toggles:
 
 ```bash
-./split4.sh
+./split4.sh    # one pane   -> four panes
+./split4.sh    # four panes -> one pane
 ```
 
 Then start a session if you don't have one, and run it from a pane in that
@@ -87,7 +93,9 @@ tmux new -s work
 
 Running it outside tmux prints `Not inside a tmux session. Start tmux first.`
 and exits with status 1, since tmux commands only reach the server you're
-attached to.
+attached to. In a window that has neither one nor four panes (two, three, five…)
+it prints the count it found and exits with status 1 rather than guessing what
+to do.
 
 If you get `Permission denied`, run `chmod +x split4.sh` once.
 
@@ -99,14 +107,20 @@ Bind it to a key in `~/.tmux.conf` and reload the config:
 bind 4 run-shell "/full/path/to/split4.sh"
 ```
 
+It's a toggle, so that one binding both opens and closes the grid.
+
 ### How it works
 
-tmux has no single "make a 2×2 grid" command, so the script builds it in steps.
-Each `split-window` makes the new pane active: `-h` splits side by side and `-v`
-splits top/bottom.
+The script counts the panes in the current window and branches on that: one pane
+splits, four panes collapse, anything else is refused.
+
+**Splitting** — tmux has no single "make a 2×2 grid" command, so the script
+builds it in steps. Each `split-window` makes the new pane active: `-h` splits
+side by side and `-v` splits top/bottom.
 
 | Step | Command | Result |
 | ---- | ------- | ------ |
+| 0 | `tmux set-option -w @split4-pane …` | remembers the pane the grid was built from |
 | 1 | `tmux split-window -h` | left and right, right is active |
 | 2 | `tmux split-window -v` | splits the right pane: one tall left pane, two on the right |
 | 3 | `tmux select-pane -t '{top-right}'` | focus moves to the top-right pane |
@@ -118,15 +132,25 @@ Step 5 is doing the real work: steps 1–4 only create four panes, and
 `select-layout tiled` is what turns them into a clean grid. Step 6 just decides
 where you start typing.
 
+**Collapsing** — `tmux kill-pane -a -t <pane>` closes every other pane in the
+window, then focus returns to that pane. The target is the pane recorded in the
+`@split4-pane` window option when the grid was created, so you land back where
+you were even if you've since clicked into a different pane. If that pane is
+gone (closed by hand, or the window was rearranged), the active pane is kept
+instead and the option is cleared.
+
 ### Caveats
 
-- **Start from a fresh window.** The script assumes exactly one pane; run it in a
-  window that already has panes and you'll get more than four and a lopsided
-  layout.
+- **Start from a fresh window.** The split path assumes exactly one pane; in a
+  window that already has panes it refuses to run rather than building a
+  lopsided layout.
 - **Panes inherit the current working directory**, so all four start where you
   ran the script.
-- **It only creates panes, changes the layout, and moves focus** — it doesn't
-  resize the terminal, detach, or start any programs.
+- **Collapsing kills the other three panes**, so anything running in them stops.
+- **State lives in a window option** (`@split4-pane`) set on the tmux server; it
+  disappears with the window and is ignored if the remembered pane is gone.
+- **It only creates or kills panes, changes the layout, and moves focus** — it
+  doesn't resize the terminal, detach, or start any programs.
 - **Exit status** is `1` outside tmux, otherwise the status of the last tmux
   command.
 
@@ -135,7 +159,7 @@ where you start typing.
 - Replace `tiled` with `even-horizontal`, `even-vertical`, or `main-vertical` for
   a different arrangement of the same four panes.
 - Delete the final `select-pane -t '{top-left}'` line to leave focus wherever it
-  was.
+  was. (Toggling back still returns to the remembered pane.)
 - Add more `split-window` calls before `select-layout` for six or more panes;
   `tiled` keeps balancing the grid.
 
@@ -147,7 +171,149 @@ where you start typing.
 | `command not found: tmux` | Install tmux, or check it's on the `PATH` of the shell running the script. |
 | `unknown pane` / `can't find pane` | tmux is older than 3.0; upgrade it, or replace `{top-right}` / `{top-left}` with pane indexes (`-t 1`, `-t 0`). |
 | `Permission denied` | `chmod +x split4.sh`. |
-| Layout looks lopsided | You ran it in a window that already had panes; kill them down to one and rerun. |
+| `expected 1 or 4 panes… found 3` | The toggle only knows how to go between one and four panes; close panes down to one (or open them up to four) first. |
+
+---
+
+## worktree.sh
+
+A project-agnostic front end for `git worktree` that works from any directory
+inside a repository **or** one of its linked worktrees. It always operates from
+the main checkout, so running it in `../myapp-task-1` still creates new
+worktrees beside `myapp`, not inside the task checkout.
+
+The whole script is [`worktree.sh`](worktree.sh); the `worktree` wrapper runs it
+from a clone.
+
+### Usage
+
+```bash
+cd ~/code/myapp
+
+worktree add task-1                 # ../myapp-task-1, branch task-1
+worktree add                        # next free task-N
+worktree add ../task-2 -b task-2    # explicit sibling path, branch task-2
+worktree path task-1                # print its path (useful for cd)
+worktree list                       # same as: git worktree list
+worktree remove task-3              # remove the checkout, keep the branch
+worktree cleanup                    # remove every task-* checkout, keep branches
+worktree root                       # print the main checkout's path
+```
+
+The helper is what `agents` uses under the hood, but it is useful on its own
+from any pane:
+
+```bash
+cd ~/code/myapp
+git worktree add ../task-1 -b task-1   # plain git, relative to myapp
+# or, from myapp or any linked worktree:
+worktree add task-4
+cd "$(worktree path task-4)"
+```
+
+- **Simple names** (`task-1`) map to a project-scoped sibling directory
+  `../<repo>-task-1`, so two repos in the same parent folder do not collide.
+  The branch defaults to the same name (`task-1`).
+- **Names containing `/`** (`../task-1`, `/tmp/task-1`) are used as paths,
+  resolved relative to the main checkout. This gives the literal
+  `git worktree add ../task-1 -b task-1` layout.
+- **Existing worktrees are reused.** `worktree add task-1` is safe to re-run. If
+  branch `task-1` is already checked out (even at a hand-made path like
+  `../task-1`), it prints that path instead of failing, and `worktree path
+  task-1` returns the same path.
+- **Branches are kept on remove.** `worktree remove` mirrors `git worktree
+  remove`; pass `--force` to discard uncommitted changes. The branch itself is
+  not deleted.
+- **Clean up when finished.** `worktree cleanup` removes every linked worktree
+  whose branch is named `task-*` (the ones `agents` creates) in one go, keeping
+  the branches. Pass `--force` to discard uncommitted changes in them; the main
+  checkout is never touched.
+- `-b BRANCH` checks out a specific branch (creating it if needed); `-B BRANCH`
+  resets it if it exists. `--force` is passed through to git.
+
+Requires bash and git 2.5+.
+
+---
+
+## agents.sh
+
+Builds a six-pane tmux session for running several coding agents in parallel.
+Each pane gets its own git worktree (`task-1` through `task-6`), starts in that
+directory, and launches the agent CLI:
+
+```
+┌────────────┬────────────┐
+│  agent 1   │  agent 4   │
+├────────────┼────────────┤
+│  agent 2   │  agent 5   │
+├────────────┼────────────┤
+│  agent 3   │  agent 6   │
+└────────────┴────────────┘
+```
+
+tmux's `tiled` layout balances the six panes. In the usual two-column result,
+agents 1–3 run down the left and 4–6 down the right; every pane's border shows
+its agent number and worktree name.
+
+### Usage
+
+```bash
+cd ~/code/myapp
+agents                  # session "agents", six worktrees, one agent per pane
+agents ~/code/other     # open another project instead
+agents --window         # six panes in a new window of the current tmux session
+agents --kill           # close the session (worktrees and branches are kept)
+AGENTS_SESSION=agents-other agents ~/code/other   # second session
+```
+
+Before creating the session, `agents` runs the worktree helper for `task-1`
+through `task-6`. Existing worktrees are reused, so re-running `agents` after a
+restart picks up the same branches and any work already in them. The session
+name defaults to `agents`; `AGENTS_SESSION` overrides it, and `WORKTREE_BIN`
+overrides the helper it calls. Like `devdeck`, if that session already exists,
+`agents` simply attaches to it.
+
+Run `agents --window` from inside tmux to add the six-pane grid as a new window
+(`agents`, then `agents-2`, …) in your current session instead of creating a
+standalone session. It keeps your existing session's status bar and mouse
+settings and applies only the pane borders and titles to the new window. Run
+`agents --window` from outside tmux and it exits with an error.
+
+### Agent command
+
+`agents` launches the same command in every pane. By default it uses the first
+agent CLI it finds on `PATH` — `claude`, `codex`, `gemini`, `opencode`, then
+`aider` — and falls back to `bash` if none is installed. Set `AGENT_CMD` to pick
+something else, either per run or in the config file:
+
+```bash
+AGENT_CMD="codex" agents
+```
+
+```bash
+# ~/.config/agents/config  (or $AGENTS_CONFIG)
+# Also: ${XDG_CONFIG_HOME:-~/.config}/agents/config
+AGENT_CMD="claude"          # any shell command, e.g. "aider --model sonnet"
+```
+
+The environment wins over the config file, so a one-off `AGENT_CMD=... agents`
+is not overridden by it. The config is sourced after `agents` moves to the main
+checkout, so relative paths there point at the project.
+
+### Notes
+
+- Requires tmux 3.0+, bash and git. If a hand-built tmux session named `agents`
+  already exists, run `agents --kill` once before the first launch so this
+  script can build the six-pane session.
+- Panes are titled `agent N · task-N`, with the same top status bar, mouse mode
+  and yellow active border as `devdeck`.
+- `agents` needs the `worktree` helper beside it (they are installed together,
+  and a clone has `worktree.sh`) or on `PATH`.
+- `agents --kill` closes tmux only. Remove checkouts when you are done with
+  `worktree remove task-N`, or all of them at once with `worktree cleanup`;
+  branches stay until you delete them with git.
+- `agents --window` requires tmux to be running and always adds a new window in
+  the current session; use `--kill` only for the standalone session.
 
 ---
 
