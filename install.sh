@@ -150,7 +150,7 @@ tmux kill-session -t "$SESS_B" 2>/dev/null || true
 echo "verify devdeck projects: OK (two dirs -> two 4-pane sessions)"
 
 # 5) worktree + agents: create a throwaway repo, make worktrees from both the
-#    main checkout and a linked one, then let agents build its six panes.
+#    main checkout and a linked one, then let agents build its nine panes.
 WT_TMP="$(mktemp -d)"
 mkdir -p "$WT_TMP/proj"
 git -C "$WT_TMP/proj" init -q || { rm -rf "$WT_TMP"; fail "could not init temp git repo"; }
@@ -184,9 +184,9 @@ fi
 AGENTS_COUNT="$(tmux list-panes -t "$AGENTS_VERIFY_SESSION" -F '#{pane_id}' 2>/dev/null | wc -l | tr -d ' ')"
 AGENTS_PATHS="$(tmux list-panes -t "$AGENTS_VERIFY_SESSION" -F '#{pane_current_path}' 2>/dev/null | sort -u | wc -l | tr -d ' ')"
 tmux kill-session -t "$AGENTS_VERIFY_SESSION" 2>/dev/null || true
-[ "$AGENTS_COUNT" -eq 6 ] || { rm -rf "$WT_TMP"; fail "agents made $AGENTS_COUNT panes, expected 6"; }
-[ "$AGENTS_PATHS" -eq 6 ] || { rm -rf "$WT_TMP"; fail "agents used $AGENTS_PATHS distinct pane dirs, expected 6 worktrees"; }
-echo "verify agents: OK (6 panes, one worktree each, session '$AGENTS_VERIFY_SESSION')"
+[ "$AGENTS_COUNT" -eq 9 ] || { rm -rf "$WT_TMP"; fail "agents made $AGENTS_COUNT panes, expected 9"; }
+[ "$AGENTS_PATHS" -eq 9 ] || { rm -rf "$WT_TMP"; fail "agents used $AGENTS_PATHS distinct pane dirs, expected 9 worktrees"; }
+echo "verify agents: OK (9 panes, one worktree each, session '$AGENTS_VERIFY_SESSION')"
 
 # 5b) in-session window mode: run agents --window inside a throwaway session.
 HOST_SESSION="verify-agents-host"
@@ -197,16 +197,16 @@ tmux send-keys -t "$HOST_SESSION" \
 AGENTS_WIN_COUNT=0
 for _ in $(seq 1 20); do
     AGENTS_WIN_COUNT="$(tmux list-panes -t "$HOST_SESSION":agents -F '#{pane_id}' 2>/dev/null | wc -l | tr -d ' ' || true)"
-    [ "$AGENTS_WIN_COUNT" -eq 6 ] && break
+    [ "$AGENTS_WIN_COUNT" -eq 9 ] && break
     sleep 0.25
 done
 HOST_WINDOWS="$(tmux list-windows -t "$HOST_SESSION" 2>/dev/null | wc -l | tr -d ' ' || true)"
 AGENTS_WIN_PATHS="$(tmux list-panes -t "$HOST_SESSION":agents -F '#{pane_current_path}' 2>/dev/null | sort -u | wc -l | tr -d ' ' || true)"
 tmux kill-session -t "$HOST_SESSION" 2>/dev/null || true
 [ "${HOST_WINDOWS:-0}" -ge 2 ] || { rm -rf "$WT_TMP"; fail "agents --window did not add a window to the host session"; }
-[ "$AGENTS_WIN_COUNT" -eq 6 ] || { rm -rf "$WT_TMP"; fail "agents --window made $AGENTS_WIN_COUNT panes, expected 6"; }
-[ "$AGENTS_WIN_PATHS" -eq 6 ] || { rm -rf "$WT_TMP"; fail "agents --window used $AGENTS_WIN_PATHS distinct pane dirs, expected 6 worktrees"; }
-echo "verify agents --window: OK (6 panes in a new window of the host session)"
+[ "$AGENTS_WIN_COUNT" -eq 9 ] || { rm -rf "$WT_TMP"; fail "agents --window made $AGENTS_WIN_COUNT panes, expected 9"; }
+[ "$AGENTS_WIN_PATHS" -eq 9 ] || { rm -rf "$WT_TMP"; fail "agents --window used $AGENTS_WIN_PATHS distinct pane dirs, expected 9 worktrees"; }
+echo "verify agents --window: OK (9 panes in a new window of the host session)"
 
 # 5c) cleanup removes every task-* worktree while keeping the branches.
 ( cd "$WT_TMP/proj" && "$PREFIX/worktree" cleanup >/dev/null ) \
@@ -214,7 +214,7 @@ echo "verify agents --window: OK (6 panes in a new window of the host session)"
 WT_LEFT="$(git -C "$WT_TMP/proj" worktree list --porcelain | grep -c '^worktree ' || true)"
 WT_BRANCHES="$(git -C "$WT_TMP/proj" for-each-ref --format='%(refname:short)' refs/heads | grep -c '^task-' || true)"
 [ "$WT_LEFT" -eq 1 ] || { rm -rf "$WT_TMP"; fail "worktree cleanup left $WT_LEFT worktrees, expected only the main checkout"; }
-[ "$WT_BRANCHES" -ge 6 ] || { rm -rf "$WT_TMP"; fail "worktree cleanup deleted branches (found $WT_BRANCHES task-* branches)"; }
+[ "$WT_BRANCHES" -ge 9 ] || { rm -rf "$WT_TMP"; fail "worktree cleanup deleted branches (found $WT_BRANCHES task-* branches)"; }
 echo "verify worktree cleanup: OK (removed task-* checkouts, kept branches)"
 rm -rf "$WT_TMP"
 

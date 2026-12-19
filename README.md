@@ -7,7 +7,7 @@ Small bash scripts for tmux:
 | [`split4.sh`](split4.sh) | Toggles the current window between one pane and a 2×2 grid of four panes. |
 | [`devdeck.sh`](devdeck.sh) | Builds a whole four-zone developer workspace — editor, dev server, logs, git — as its own session. |
 | [`worktree.sh`](worktree.sh) | Creates and manages sibling git worktrees from anywhere in a repository or one of its worktrees. |
-| [`agents.sh`](agents.sh) | Builds a six-pane tmux session with one worktree and one agent CLI per pane. |
+| [`agents.sh`](agents.sh) | Builds a nine-pane (3×3) tmux session with one worktree and one agent CLI per pane. |
 
 Each is a single file with no dependencies beyond bash and tmux (`worktree` and
 `agents` also use git). Only devdeck and agents read a config file.
@@ -237,43 +237,45 @@ Requires bash and git 2.5+.
 
 ## agents.sh
 
-Builds a six-pane tmux session for running several coding agents in parallel.
-Each pane gets its own git worktree (`task-1` through `task-6`), starts in that
-directory, and launches the agent CLI:
+Builds a nine-pane (3×3) tmux session for running several coding agents in
+parallel. Each pane gets its own git worktree (`task-1` through `task-9`),
+starts in that directory, and launches the agent CLI:
 
 ```
-┌────────────┬────────────┐
-│  agent 1   │  agent 4   │
-├────────────┼────────────┤
-│  agent 2   │  agent 5   │
-├────────────┼────────────┤
-│  agent 3   │  agent 6   │
-└────────────┴────────────┘
+┌───────────┬───────────┬───────────┐
+│  agent 1  │  agent 2  │  agent 3  │
+├───────────┼───────────┼───────────┤
+│  agent 4  │  agent 5  │  agent 6  │
+├───────────┼───────────┼───────────┤
+│  agent 7  │  agent 8  │  agent 9  │
+└───────────┴───────────┴───────────┘
 ```
 
-tmux's `tiled` layout balances the six panes. In the usual two-column result,
-agents 1–3 run down the left and 4–6 down the right; every pane's border shows
-its agent number and worktree name.
+The nine panes are split to exact sizes into three rows of three, with equal
+widths and equal heights (a leftover row or column goes to the top-left panes
+first, so cells differ by at most one line or column). Agents 1–3 sit on the
+top row, 4–6 in the middle and 7–9 on the bottom row; every pane's border
+shows its agent number and worktree name.
 
 ### Usage
 
 ```bash
 cd ~/code/myapp
-agents                  # session "agents", six worktrees, one agent per pane
+agents                  # session "agents", nine worktrees, one agent per pane
 agents ~/code/other     # open another project instead
-agents --window         # six panes in a new window of the current tmux session
+agents --window         # nine panes in a new window of the current tmux session
 agents --kill           # close the session (worktrees and branches are kept)
 AGENTS_SESSION=agents-other agents ~/code/other   # second session
 ```
 
 Before creating the session, `agents` runs the worktree helper for `task-1`
-through `task-6`. Existing worktrees are reused, so re-running `agents` after a
+through `task-9`. Existing worktrees are reused, so re-running `agents` after a
 restart picks up the same branches and any work already in them. The session
 name defaults to `agents`; `AGENTS_SESSION` overrides it, and `WORKTREE_BIN`
 overrides the helper it calls. Like `devdeck`, if that session already exists,
 `agents` simply attaches to it.
 
-Run `agents --window` from inside tmux to add the six-pane grid as a new window
+Run `agents --window` from inside tmux to add the nine-pane grid as a new window
 (`agents`, then `agents-2`, …) in your current session instead of creating a
 standalone session. It keeps your existing session's status bar and mouse
 settings and applies only the pane borders and titles to the new window. Run
@@ -304,7 +306,7 @@ checkout, so relative paths there point at the project.
 
 - Requires tmux 3.0+, bash and git. If a hand-built tmux session named `agents`
   already exists, run `agents --kill` once before the first launch so this
-  script can build the six-pane session.
+  script can build the nine-pane session.
 - Panes are titled `agent N · task-N`, with the same top status bar, mouse mode
   and yellow active border as `devdeck`.
 - `agents` needs the `worktree` helper beside it (they are installed together,

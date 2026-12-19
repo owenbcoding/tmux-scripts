@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# agents — a six-pane tmux window for orchestrating parallel coding agents.
-# Each pane lives in its own sibling git worktree (task-1 ... task-6) and
-# launches an agent CLI there.
+# agents — a nine-pane (3x3) tmux window for orchestrating parallel coding
+# agents. Each pane lives in its own sibling git worktree (task-1 ... task-9)
+# and launches an agent CLI there.
 #
 # Usage:
 #   agents [project_dir]           create/attach the standalone "agents" session
-#   agents --window [project_dir]  add a six-pane window to the current session
+#   agents --window [project_dir]  add a nine-pane window to the current session
 #   agents --kill [project_dir]    close the standalone "agents" session
 #
 # Config: $AGENTS_CONFIG, or ${XDG_CONFIG_HOME:-~/.config}/agents/config,
@@ -24,11 +24,11 @@ die() {
 
 show_help() {
     cat <<'EOF'
-agents — six-pane tmux workspace, one git worktree + agent CLI per pane
+agents — nine-pane (3x3) tmux workspace, one git worktree + agent CLI per pane
 
 Usage:
   agents [project_dir]           create/attach the standalone "agents" session
-  agents --window [project_dir]  add a six-pane window to the current session
+  agents --window [project_dir]  add a nine-pane window to the current session
   agents --kill [project_dir]    close the standalone "agents" session
   agents --help
 
@@ -157,7 +157,7 @@ fi
 # One worktree per pane. The helper is idempotent, so existing task-N
 # worktrees are reused instead of failing or losing work.
 WORKTREES=()
-for i in 1 2 3 4 5 6; do
+for i in 1 2 3 4 5 6 7 8 9; do
     NAME="task-$i"
     "$WORKTREE_BIN" add "$NAME" >/dev/null || die "could not prepare worktree '$NAME'"
     PATH_FOR_PANE="$("$WORKTREE_BIN" path "$NAME")" \
@@ -204,23 +204,58 @@ else
 fi
 WINDOW="$(tmux display -p -t "$PANE1" '#{window_id}')"
 
-# Create six panes, each starting in its own worktree, then let `tiled`
-# balance them into the multi-column grid.
-PANE2="$(tmux split-window -h -t "$PANE1" -c "${WORKTREES[1]}" -P -F '#{pane_id}')" \
-    || die "could not split pane 2"
-PANE3="$(tmux split-window -h -t "$PANE2" -c "${WORKTREES[2]}" -P -F '#{pane_id}')" \
-    || die "could not split pane 3"
-PANE4="$(tmux split-window -v -t "$PANE1" -c "${WORKTREES[3]}" -P -F '#{pane_id}')" \
+# A 3x3 grid with equal cells: agents 1-3 on top, 4-6 in the middle, 7-9 on
+# the bottom. tmux's `tiled` layout does not give a 3x3 grid, so the panes are
+# split to exact sizes instead. With pane-border-status top, every row costs
+# one border line and the two column separators cost two columns; subtract
+# those first, then share any leftover out one cell at a time from the
+# top-left.
+tmux set-option -w -t "$WINDOW" pane-border-status top
+read -r WIN_W WIN_H < <(tmux display -p -t "$WINDOW" '#{window_width} #{window_height}')
+if [ -z "${WIN_W:-}" ] || [ -z "${WIN_H:-}" ]; then
+    die "could not read the window size"
+fi
+ROW_SUM=$((WIN_H - 3))
+COL_SUM=$((WIN_W - 2))
+CELL_H=$((ROW_SUM / 3))
+ROW_EXTRA=$((ROW_SUM - CELL_H * 3))
+ROW_H_1=$((CELL_H + (ROW_EXTRA >= 1 ? 1 : 0)))
+ROW_H_2=$((CELL_H + (ROW_EXTRA >= 2 ? 1 : 0)))
+ROW_H_3=$CELL_H
+CELL_W=$((COL_SUM / 3))
+COL_EXTRA=$((COL_SUM - CELL_W * 3))
+COL_W_1=$((CELL_W + (COL_EXTRA >= 1 ? 1 : 0)))
+COL_W_2=$((CELL_W + (COL_EXTRA >= 2 ? 1 : 0)))
+COL_W_3=$CELL_W
+if [ "$CELL_H" -lt 1 ] || [ "$CELL_W" -lt 1 ]; then
+    die "window too small for a 3x3 grid (${WIN_W}x${WIN_H})"
+fi
+
+# Bottom row first, then the middle row: split the full-height pane from the
+# bottom up, which leaves PANE1 as the top row.
+PANE7="$(tmux split-window -v -l "$ROW_H_3" -t "$PANE1" -c "${WORKTREES[6]}" -P -F '#{pane_id}')" \
+    || die "could not split pane 7"
+PANE4="$(tmux split-window -v -l "$ROW_H_2" -t "$PANE1" -c "${WORKTREES[3]}" -P -F '#{pane_id}')" \
     || die "could not split pane 4"
-PANE5="$(tmux split-window -v -t "$PANE2" -c "${WORKTREES[4]}" -P -F '#{pane_id}')" \
-    || die "could not split pane 5"
-PANE6="$(tmux split-window -v -t "$PANE3" -c "${WORKTREES[5]}" -P -F '#{pane_id}')" \
+
+# Each row into three columns: rightmost first, then the middle one, which
+# leaves the row's original pane on the left.
+PANE3="$(tmux split-window -h -l "$COL_W_3" -t "$PANE1" -c "${WORKTREES[2]}" -P -F '#{pane_id}')" \
+    || die "could not split pane 3"
+PANE2="$(tmux split-window -h -l "$COL_W_2" -t "$PANE1" -c "${WORKTREES[1]}" -P -F '#{pane_id}')" \
+    || die "could not split pane 2"
+PANE6="$(tmux split-window -h -l "$COL_W_3" -t "$PANE4" -c "${WORKTREES[5]}" -P -F '#{pane_id}')" \
     || die "could not split pane 6"
+PANE5="$(tmux split-window -h -l "$COL_W_2" -t "$PANE4" -c "${WORKTREES[4]}" -P -F '#{pane_id}')" \
+    || die "could not split pane 5"
+PANE9="$(tmux split-window -h -l "$COL_W_3" -t "$PANE7" -c "${WORKTREES[8]}" -P -F '#{pane_id}')" \
+    || die "could not split pane 9"
+PANE8="$(tmux split-window -h -l "$COL_W_2" -t "$PANE7" -c "${WORKTREES[7]}" -P -F '#{pane_id}')" \
+    || die "could not split pane 8"
 
-PANES=("$PANE1" "$PANE2" "$PANE3" "$PANE4" "$PANE5" "$PANE6")
-tmux select-layout -t "$WINDOW" tiled || die "could not tile the six panes"
+PANES=("$PANE1" "$PANE2" "$PANE3" "$PANE4" "$PANE5" "$PANE6" "$PANE7" "$PANE8" "$PANE9")
 
-for idx in 0 1 2 3 4 5; do
+for idx in 0 1 2 3 4 5 6 7 8; do
     n=$((idx + 1))
     pane="${PANES[$idx]}"
     tmux select-pane -t "$pane" -T "agent $n · task-$n"
@@ -228,7 +263,6 @@ for idx in 0 1 2 3 4 5; do
 done
 
 # ── Styling ─────────────────────────────────────────────
-tmux set-option -w -t "$WINDOW" pane-border-status top
 tmux set-option -w -t "$WINDOW" pane-border-format " #{pane_index} ● #{pane_title} "
 tmux set-option -w -t "$WINDOW" pane-border-style "fg=colour238"
 tmux set-option -w -t "$WINDOW" pane-active-border-style "fg=colour51"
