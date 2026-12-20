@@ -3,13 +3,9 @@
 # Usage: devdeck [project_dir]
 #        devdeck --kill [project_dir]
 #
-# By default this is one pane: your editor, nothing else. The 2x2 grid of
-# four panes lives in split4.sh, which you can run inside this session when
-# you want the full dev server / logs / git view.
-#
-#   devdeck             -> one pane: the editor (nvim/vim/bash)
-#   split4              -> in that session, one pane -> 2x2 grid of four panes
-#   split4              -> four panes -> back to the one you started from
+# Opens a session named deck-<project> with a single pane: your editor.
+# Re-running it for the same project goes to the existing deck, so the pane is
+# left alone.
 #
 # Config: $DEVDECK_CONFIG, or ${XDG_CONFIG_HOME:-~/.config}/devdeck/config,
 # is sourced if it exists. See the README for the variables it can set.
@@ -69,16 +65,13 @@ if [ "$KILL" -eq 1 ]; then
 fi
 
 # This project's deck is already running? Just go to it (and ignore anything
-# else on the command line — the pane and its command are already up).
+# else on the command line — the panes and their commands are already up).
 if tmux has-session -t "$SESSION" 2>/dev/null; then
     attach
 fi
 
-# Defaults. Anything here can be overridden from the config file; the git line
-# is built after cd so it describes this project, not the caller's directory.
+# Defaults. Anything here can be overridden from the config file.
 EDITOR_CMD=""   # empty: first of nvim, vim, bash that exists
-# SERVER_CMD / LOGS_CMD / GIT_CMD come from the config file; devdeck itself
-# no longer starts panes, so these are only used when `split4` builds the grid.
 
 if [ -r "$CONFIG" ]; then
     # shellcheck disable=SC1090
@@ -91,13 +84,11 @@ if [ -z "$EDITOR_CMD" ]; then
     command -v nvim >/dev/null && EDITOR_CMD="nvim" || command -v vim >/dev/null && EDITOR_CMD="vim"
 fi
 
-# Size the detached session like the terminal we launched from. tmux otherwise
-# creates it at 80x24, so the pane fills exactly the screen you launched from.
+# Size the detached session like the terminal we launched from. tput falls
+# back to terminfo's 80x24 whenever stdout isn't a terminal, so when we're
+# already inside tmux ask it for the window we're running in instead.
 COLS="$(tput cols 2>/dev/null || true)"
 LINES="$(tput lines 2>/dev/null || true)"
-
-# tput falls back to terminfo's 80x24 whenever stdout isn't a terminal, so when
-# we're already inside tmux ask it for the window we're running in instead.
 if [ -n "${TMUX:-}" ] && [ -n "${TMUX_PANE:-}" ]; then
     COLS="$(tmux display -p -t "$TMUX_PANE" '#{window_width}' 2>/dev/null || echo "${COLS:-80}")"
     LINES="$(tmux display -p -t "$TMUX_PANE" '#{window_height}' 2>/dev/null || echo "${LINES:-24}")"
@@ -109,10 +100,10 @@ LINES="${LINES:-24}"
 # config would otherwise move every :0.N target out from under us.
 PANE_EDITOR="$(tmux new-session -d -s "$SESSION" -n dev -c "$DIR" -x "$COLS" -y "$LINES" -P -F '#{pane_id}')"
 WINDOW="$(tmux display -p -t "$PANE_EDITOR" '#{window_id}')"
-tmux send-keys -t "$PANE_EDITOR" "$EDITOR_CMD" Enter
+
+# The deck is a single pane: your editor, nothing else.
 
 # ── Styling ─────────────────────────────────────────────
-tmux set-option -w -t "$WINDOW" pane-border-status top
 tmux set-option -w -t "$WINDOW" pane-border-format " #{pane_index} ● #{pane_title} "
 tmux set-option -w -t "$WINDOW" pane-border-style "fg=colour238"
 tmux set-option -w -t "$WINDOW" pane-active-border-style "fg=colour51"
@@ -123,8 +114,5 @@ tmux set-option -t "$SESSION" status-left "#[bg=colour51,fg=colour235,bold] ⚡ 
 tmux set-option -t "$SESSION" status-right "#[fg=colour51]%a %d %b #[fg=colour250]%H:%M "
 tmux set-option -t "$SESSION" window-status-current-format "#[fg=colour51,bold]● #W "
 tmux select-pane -t "$PANE_EDITOR" -T "editor"
-
-# Focus the editor
-tmux select-pane -t "$PANE_EDITOR"
 
 attach
